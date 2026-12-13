@@ -35,12 +35,20 @@ public class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        getWindow().setStatusBarColor(Color.rgb(12,15,27));
-        getWindow().setNavigationBarColor(Color.rgb(12,15,27));
-        getWindow().getDecorView().setSystemUiVisibility(0);
+        // Edge-to-edge: фон приложения рисуется под системными панелями.
+        android.view.Window window = getWindow();
+        window.setStatusBarColor(Color.TRANSPARENT);
+        window.setNavigationBarColor(Color.TRANSPARENT);
+        View decor = window.getDecorView();
+        decor.setSystemUiVisibility(
+            View.SYSTEM_UI_FLAG_LAYOUT_STABLE |
+            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN |
+            View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+        );
         if (android.os.Build.VERSION.SDK_INT >= 29) {
-            getWindow().setNavigationBarContrastEnforced(false);
-            getWindow().setStatusBarContrastEnforced(false);
+            window.setNavigationBarContrastEnforced(false);
+            window.setStatusBarContrastEnforced(false);
+            window.setNavigationBarDividerColor(Color.TRANSPARENT);
         }
         buildUi();
     }
@@ -50,6 +58,14 @@ public class MainActivity extends Activity {
 
     private void buildUi() {
         ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setClipToPadding(false);
+        scroll.setBackgroundColor(Color.rgb(12,15,27));
+        scroll.setOnApplyWindowInsetsListener((view, insets) -> {
+            // Системные панели остаются прозрачными, а контент не заходит под них.
+            view.setPadding(0, insets.getSystemWindowInsetTop(), 0, insets.getSystemWindowInsetBottom());
+            return insets;
+        });
         root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setPadding(dp(22),dp(28),dp(22),dp(28)); root.setBackgroundColor(Color.rgb(12,15,27));
         scroll.addView(root); setContentView(scroll);
         TextView brand = text("ZIP2APK", 32, Color.WHITE, true); root.addView(brand);
@@ -83,7 +99,29 @@ public class MainActivity extends Activity {
     private LinearLayout.LayoutParams matchWrap(){ return new LinearLayout.LayoutParams(-1,-2); }
     private TextView text(String s,int size,int color,boolean bold){ TextView t=new TextView(this); t.setText(s); t.setTextSize(size); t.setTextColor(color); if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD); return t; }
     private EditText field(String hint){ EditText e=new EditText(this); e.setSingleLine(true); e.setTextSize(14); e.setTextColor(Color.WHITE); e.setHintTextColor(0xff71809b); e.setHint(hint); e.setPadding(dp(12),dp(8),dp(12),dp(8)); e.setBackground(bg(0xff111827,10)); LinearLayout.LayoutParams p=matchWrap(); p.topMargin=dp(10); e.setLayoutParams(p); return e; }
-    private Button button(String label){ Button b=new Button(this); b.setText(label); b.setTextColor(Color.WHITE); b.setTextSize(14); b.setTypeface(Typeface.DEFAULT,Typeface.BOLD); b.setAllCaps(false); b.setBackground(bg(0xff6558e8,14)); b.setPadding(dp(12),dp(12),dp(12),dp(12)); return b; }
+    private Button button(String label){
+        Button b=new Button(this);
+        b.setText(label);
+        b.setTextColor(Color.WHITE);
+        b.setTextSize(14);
+        b.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
+        b.setAllCaps(false);
+        b.setBackground(bg(0xff6558e8,14));
+        b.setPadding(dp(12),dp(12),dp(12),dp(12));
+        b.setSoundEffectsEnabled(true);
+        b.setOnTouchListener((view,event) -> {
+            if(event.getAction()==android.view.MotionEvent.ACTION_DOWN){
+                view.animate().cancel();
+                view.animate().scaleX(0.96f).scaleY(0.96f).alpha(0.86f).setDuration(90).start();
+            } else if(event.getAction()==android.view.MotionEvent.ACTION_UP ||
+                      event.getAction()==android.view.MotionEvent.ACTION_CANCEL){
+                view.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(180)
+                    .setInterpolator(new android.view.animation.OvershootInterpolator(1.3f)).start();
+            }
+            return false;
+        });
+        return b;
+    }
     private static class GradientDrawableBg extends android.graphics.drawable.GradientDrawable { GradientDrawableBg(int color,int radius){setColor(color);setCornerRadius(radius);} }
 
     @Override protected void onActivityResult(int req,int result,Intent data){ super.onActivityResult(req,result,data); if(req==PICK_ZIP && result==RESULT_OK && data!=null){ selectedZip=data.getData(); getContentResolver().takePersistableUriPermission(selectedZip,data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION)); selectedName=selectedZip.getLastPathSegment(); if(selectedName==null)selectedName="selected.zip"; fileLabel.setText("Выбран файл: " + selectedName); } }
