@@ -62,38 +62,122 @@ public class MainActivity extends Activity {
         scroll.setClipToPadding(false);
         scroll.setBackgroundColor(Color.rgb(12,15,27));
         scroll.setOnApplyWindowInsetsListener((view, insets) -> {
-            // Системные панели остаются прозрачными, а контент не заходит под них.
             view.setPadding(0, insets.getSystemWindowInsetTop(), 0, insets.getSystemWindowInsetBottom());
             return insets;
         });
-        root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setPadding(dp(22),dp(28),dp(22),dp(28)); root.setBackgroundColor(Color.rgb(12,15,27));
-        scroll.addView(root); setContentView(scroll);
-        TextView brand = text("ZIP2APK", 32, Color.WHITE, true); root.addView(brand);
-        TextView subtitle = text("СОЗДАНИЕ ANDROID-ПРИЛОЖЕНИЙ ИЗ ZIP", 11, 0xff9aa7c2, true); subtitle.setPadding(0,dp(3),0,dp(24)); root.addView(subtitle);
-        LinearLayout panel = new LinearLayout(this); panel.setOrientation(LinearLayout.VERTICAL); panel.setPadding(dp(16),dp(18),dp(16),dp(18)); panel.setBackground(bg(0xff1a2235,18)); root.addView(panel, matchWrap());
-        panel.addView(text("Подключение GitHub",18,Color.WHITE,true));
-        ownerInput = field("Имя пользователя GitHub"); repoInput = field("Название репозитория"); tokenInput = field("Токен доступа GitHub"); tokenInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        panel.addView(ownerInput); panel.addView(repoInput); panel.addView(tokenInput);
+
+        root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setGravity(Gravity.CENTER_VERTICAL);
+        root.setPadding(dp(22), dp(18), dp(22), dp(18));
+        root.setBackgroundColor(Color.rgb(12,15,27));
+        scroll.addView(root);
+        setContentView(scroll);
+
+        TextView brand = text("ZIP2APK", 29, Color.WHITE, true);
+        root.addView(brand);
+        TextView subtitle = text("Превращай ZIP в Android-приложение", 13, 0xff9aa7c2, false);
+        LinearLayout.LayoutParams subParams = matchWrap();
+        subParams.bottomMargin = dp(20);
+        root.addView(subtitle, subParams);
+
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(15), dp(15), dp(15), dp(15));
+        panel.setBackground(bg(0xff1a2235, 18));
+        root.addView(panel, matchWrap());
+
+        TextView githubTitle = text("GITHUB", 11, 0xff9aa7c2, true);
+        githubTitle.setLetterSpacing(0.08f);
+        panel.addView(githubTitle);
+
+        LinearLayout accountRow = new LinearLayout(this);
+        accountRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams rowParams = matchWrap();
+        rowParams.topMargin = dp(8);
+        panel.addView(accountRow, rowParams);
+
+        ownerInput = field("Пользователь");
+        repoInput = field("Репозиторий");
         android.content.SharedPreferences prefs = getSharedPreferences("settings",0);
-        ownerInput.setText(prefs.getString("owner","xkrellix333")); repoInput.setText(prefs.getString("repo","zip2apk"));
-        tokenInput.setSaveEnabled(false);
+        ownerInput.setText(prefs.getString("owner","xkrellix333"));
+        repoInput.setText(prefs.getString("repo","zip2apk"));
+        LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0, dp(50), 1f);
+        accountRow.addView(ownerInput, half);
+        View spacer = new View(this);
+        accountRow.addView(spacer, new LinearLayout.LayoutParams(dp(8), 1));
+        LinearLayout.LayoutParams half2 = new LinearLayout.LayoutParams(0, dp(50), 1f);
+        repoInput.setLayoutParams(half2);
+        accountRow.addView(repoInput, half2);
+
+        tokenInput = field("Токен доступа GitHub");
+        tokenInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         tokenInput.setText(TokenVault.load(this));
+        tokenInput.setSaveEnabled(false);
+        LinearLayout.LayoutParams tokenParams = matchWrap();
+        tokenParams.topMargin = dp(8);
+        panel.addView(tokenInput, tokenParams);
         tokenInput.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
                 try { TokenVault.save(MainActivity.this, s.toString()); }
-                catch (Exception ignored) { status.setText("Защищённое хранилище токена недоступно на этом устройстве."); }
+                catch (Exception ignored) {
+                    if (status != null) status.setText("Не удалось сохранить токен.");
+                }
             }
             @Override public void afterTextChanged(Editable s) {}
         });
-        TextView hint = text("Токен зашифрован на этом устройстве с помощью Android Keystore. Нужны права: Contents (чтение и запись), Actions (чтение и запись). Никому не отправляйте токен.",11,0xffaab6cc,false); hint.setPadding(0,dp(5),0,dp(12)); panel.addView(hint);
-        Button choose = button("＋  Выбрать ZIP-файл"); choose.setOnClickListener(v -> { Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT); i.setType("application/zip"); i.addCategory(Intent.CATEGORY_OPENABLE); startActivityForResult(i,PICK_ZIP); });
-        LinearLayout.LayoutParams gap = matchWrap(); gap.topMargin=dp(18); root.addView(choose,gap);
-        fileLabel = text("ZIP-файл не выбран",13,0xffaab6cc,false); fileLabel.setPadding(dp(4),dp(10),dp(4),dp(8)); root.addView(fileLabel);
-        buildButton = button("СОБРАТЬ APK  →"); buildButton.setOnClickListener(v -> startBuild()); LinearLayout.LayoutParams bp=matchWrap(); bp.topMargin=dp(8); root.addView(buildButton,bp);
-        status = text("Готово к работе.",13,0xffb8c5dc,false); status.setPadding(dp(4),dp(16),dp(4),dp(10)); root.addView(status);
-        TextView note = text("Поддерживаются Android-проекты Gradle и HTML-проекты. Сборка выполняется через GitHub Actions. После завершения APK появится в разделе «Артефакты» запуска.",12,0xff75839e,false); note.setPadding(dp(4),dp(12),dp(4),0); root.addView(note);
-        TextView footer = text("РАЗРАБОТЧИК  xkrellix",10,0xff65718b,true); footer.setGravity(Gravity.CENTER); footer.setPadding(0,dp(28),0,0); root.addView(footer);
+
+        TextView fileTitle = text("АРХИВ ПРОЕКТА", 11, 0xff9aa7c2, true);
+        fileTitle.setLetterSpacing(0.08f);
+        LinearLayout.LayoutParams fileTitleParams = matchWrap();
+        fileTitleParams.topMargin = dp(17);
+        root.addView(fileTitle, fileTitleParams);
+
+        Button choose = button("＋  Выбрать ZIP-файл");
+        choose.setBackground(bg(0xff29334d, 14));
+        LinearLayout.LayoutParams chooseParams = matchWrap();
+        chooseParams.topMargin = dp(8);
+        root.addView(choose, chooseParams);
+        choose.setOnClickListener(v -> {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.setType("application/zip");
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            startActivityForResult(i, PICK_ZIP);
+        });
+
+        fileLabel = text("Файл ещё не выбран", 12, 0xffaab6cc, false);
+        fileLabel.setGravity(Gravity.CENTER);
+        fileLabel.setPadding(dp(8), dp(9), dp(8), dp(9));
+        root.addView(fileLabel, matchWrap());
+
+        buildButton = button("СОБРАТЬ APK  →");
+        buildButton.setTextSize(15);
+        buildButton.setMinHeight(dp(54));
+        LinearLayout.LayoutParams buildParams = matchWrap();
+        buildParams.topMargin = dp(4);
+        root.addView(buildButton, buildParams);
+        buildButton.setOnClickListener(v -> startBuild());
+
+        LinearLayout statusPanel = new LinearLayout(this);
+        statusPanel.setOrientation(LinearLayout.VERTICAL);
+        statusPanel.setPadding(dp(13), dp(11), dp(13), dp(11));
+        statusPanel.setBackground(bg(0xff151d2e, 14));
+        LinearLayout.LayoutParams statusPanelParams = matchWrap();
+        statusPanelParams.topMargin = dp(13);
+        root.addView(statusPanel, statusPanelParams);
+        TextView statusTitle = text("СТАТУС", 10, 0xff8998b5, true);
+        statusTitle.setLetterSpacing(0.08f);
+        statusPanel.addView(statusTitle);
+        status = text("Выберите ZIP-архив, чтобы начать.", 12, 0xffd5def0, false);
+        status.setPadding(0, dp(4), 0, 0);
+        statusPanel.addView(status);
+
+        TextView note = text("Android Gradle и HTML  ·  до 45 МБ", 10, 0xff71809b, false);
+        note.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams noteParams = matchWrap();
+        noteParams.topMargin = dp(11);
+        root.addView(note, noteParams);
     }
 
     private LinearLayout.LayoutParams matchWrap(){ return new LinearLayout.LayoutParams(-1,-2); }
