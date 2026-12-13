@@ -7,7 +7,7 @@ Android client for uploading a ZIP archive to this repository and starting a Git
 - Web projects containing `index.html`. Files beside `index.html` are copied into the WebView assets folder, preserving relative paths.
 
 ## GitHub token permissions
-Create a fine-grained personal access token limited to this repository with **Contents: Read and write** and **Actions: Read and write**. The app uses it to upload `input.zip` and dispatch `.github/workflows/build.yml`. Never share the token in chat. The current app version does not persist the token.
+Create a fine-grained personal access token limited to this repository with **Contents: Read and write** and **Actions: Read and write**. The app uploads `input.zip` and dispatches `.github/workflows/build.yml`. The token is encrypted on the device using Android Keystore and saved locally; it is not uploaded to this repository. Never share the token in chat.
 
 ## Build the Android client
 Open this repository in Android Studio and build `:app:assembleDebug`, or run **Build ZIP2APK app** in GitHub Actions. The resulting artifact is named `ZIP2APK-android-app`.
