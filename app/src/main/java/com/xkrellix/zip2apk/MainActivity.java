@@ -3,6 +3,10 @@ package com.xkrellix.zip2apk;
 import android.app.Activity;
 import android.os.Bundle;
 import android.content.Intent;
+import android.content.ContentValues;
+import android.os.Environment;
+import android.provider.MediaStore;
+import androidx.core.content.FileProvider;
 import android.net.Uri;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -19,6 +23,7 @@ import java.net.*;
 import java.nio.charset.StandardCharsets;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 import java.util.Base64;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -28,7 +33,9 @@ public class MainActivity extends Activity {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private EditText ownerInput, repoInput, tokenInput;
     private TextView fileLabel, status;
-    private Button buildButton;
+    private Button buildButton, installButton;
+    private ProgressBar progress;
+    private File builtApk;
     private Uri selectedZip;
     private String selectedName = "";
     private LinearLayout root;
@@ -172,6 +179,19 @@ public class MainActivity extends Activity {
         status = text("Выберите ZIP-архив, чтобы начать.", 12, 0xffd5def0, false);
         status.setPadding(0, dp(4), 0, 0);
         statusPanel.addView(status);
+        progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        progress.setIndeterminate(true);
+        progress.setVisibility(View.GONE);
+        LinearLayout.LayoutParams progressParams = matchWrap();
+        progressParams.topMargin = dp(10);
+        statusPanel.addView(progress, progressParams);
+
+        installButton = button("УСТАНОВИТЬ APK  ↓");
+        installButton.setVisibility(View.GONE);
+        LinearLayout.LayoutParams installParams = matchWrap();
+        installParams.topMargin = dp(10);
+        root.addView(installButton, installParams);
+        installButton.setOnClickListener(v -> installBuiltApk());
 
         TextView note = text("Android Gradle и HTML  ·  до 45 МБ", 10, 0xff71809b, false);
         note.setGravity(Gravity.CENTER);
@@ -213,26 +233,259 @@ public class MainActivity extends Activity {
     private void startBuild(){
         if(selectedZip==null){ status.setText("Сначала выберите ZIP-архив."); return; }
         String owner=ownerInput.getText().toString().trim(), repo=repoInput.getText().toString().trim(), token=tokenInput.getText().toString().trim();
-        if(owner.isEmpty()||repo.isEmpty()||token.isEmpty()){ status.setText("Заполните имя пользователя GitHub, репозиторий и токен."); return; }
+        if(owner.isEmpty()||repo.isEmpty()||token.isEmpty()){ status.setText("Заполните пользователя GitHub, репозиторий и токен."); return; }
         getSharedPreferences("settings",0).edit().putString("owner",owner).putString("repo",repo).apply();
-        buildButton.setEnabled(false); status.setText("Проверяем архив…");
-        executor.execute(() -> { try { byte[] zip=readSelectedZip(); validateZip(zip); runBuild(owner,repo,token,zip); } catch(Exception ex){ showStatus("Ошибка: " + safeMessage(ex)); } finally { runOnUiThread(() -> buildButton.setEnabled(true)); } });
+        builtApk=null;
+        installButton.setVisibility(View.GONE);
+        buildButton.setEnabled(false);
+        buildButton.setText("СБОРКА ЗАПУЩЕНА…");
+        setProgress("Подготавливаем ZIP-архив…", true);
+        executor.execute(() -> {
+            try {
+                byte[] zip=readSelectedZip();
+                validateZip(zip);
+                runBuild(owner,repo,token,zip);
+            } catch(Exception ex) {
+                showProgressError("Не удалось получить APK: " + safeMessage(ex));
+            } finally {
+                runOnUiThread(() -> {
+                    buildButton.setEnabled(true);
+                    buildButton.setText("СОБРАТЬ APK  →");
+                });
+            }
+        });
     }
-    private byte[] readSelectedZip() throws Exception { try(InputStream in=getContentResolver().openInputStream(selectedZip); ByteArrayOutputStream out=new ByteArrayOutputStream()){ if(in==null)throw new Exception("Не удалось открыть архив."); byte[] b=new byte[8192]; int n; while((n=in.read(b))!=-1){out.write(b,0,n); if(out.size()>45*1024*1024)throw new Exception("ZIP больше 45 МБ. Выберите архив меньшего размера.");} return out.toByteArray(); } }
-    private void validateZip(byte[] data) throws Exception { boolean valid=false; try(ZipInputStream zin=new ZipInputStream(new ByteArrayInputStream(data))){ ZipEntry e; int count=0; while((e=zin.getNextEntry())!=null){ count++; if(count>20000)throw new Exception("В архиве слишком много файлов."); String n=e.getName().replace('\\','/'); if(n.startsWith("/")||n.contains("../"))throw new Exception("В ZIP обнаружен небезопасный путь."); if(!e.isDirectory()&&(n.endsWith("settings.gradle")||n.endsWith("settings.gradle.kts")||n.endsWith("build.gradle")||n.endsWith("index.html")))valid=true; } } if(!valid)throw new Exception("В ZIP не найден Android-проект Gradle или файл index.html."); }
+
+    private byte[] readSelectedZip() throws Exception {
+        try(InputStream in=getContentResolver().openInputStream(selectedZip); ByteArrayOutputStream out=new ByteArrayOutputStream()){
+            if(in==null)throw new Exception("Не удалось открыть архив.");
+            byte[] b=new byte[8192]; int n;
+            while((n=in.read(b))!=-1){out.write(b,0,n); if(out.size()>45*1024*1024)throw new Exception("ZIP больше 45 МБ. Выберите архив меньшего размера.");}
+            return out.toByteArray();
+        }
+    }
+
+    private void validateZip(byte[] data) throws Exception {
+        boolean valid=false;
+        try(ZipInputStream zin=new ZipInputStream(new ByteArrayInputStream(data))){
+            ZipEntry e; int count=0;
+            while((e=zin.getNextEntry())!=null){
+                count++;
+                if(count>20000)throw new Exception("В архиве слишком много файлов.");
+                String n=e.getName().replace('\\','/');
+                if(n.startsWith("/")||n.contains("../"))throw new Exception("В ZIP обнаружен небезопасный путь.");
+                if(!e.isDirectory()&&(n.endsWith("settings.gradle")||n.endsWith("settings.gradle.kts")||n.endsWith("build.gradle")||n.endsWith("index.html")))valid=true;
+            }
+        }
+        if(!valid)throw new Exception("В ZIP не найден Android-проект Gradle или файл index.html.");
+    }
+
     private void runBuild(String owner,String repo,String token,byte[] zip) throws Exception {
-        showStatus("Загружаем ZIP на GitHub…"); String path="input.zip"; String api="https://api.github.com/repos/"+owner+"/"+repo+"/contents/"+path;
-        JSONObject body=new JSONObject(); body.put("message","ZIP2APK: upload build input"); body.put("content",Base64.getEncoder().encodeToString(zip)); body.put("branch","main");
-        String existingSha = findFileSha(owner,repo,token,"input.zip");
-        if(existingSha != null) body.put("sha",existingSha);
-        request("PUT",api,token,body.toString());
-        showStatus("Запускаем облачную сборку…");
-        JSONObject dispatch=new JSONObject(); dispatch.put("ref","main");
-        request("POST","https://api.github.com/repos/"+owner+"/"+repo+"/actions/workflows/build.yml/dispatches",token,dispatch.toString());
-        showStatus("Сборка запущена! Следите за её ходом в GitHub Actions. После завершения скачайте ZIP2APK-output в разделе «Артефакты».");
-        String url="https://github.com/"+owner+"/"+repo+"/actions";
-        runOnUiThread(() -> { Button open=button("ОТКРЫТЬ СТАТУС СБОРКИ  ↗"); open.setOnClickListener(v->{ try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}catch(Exception ignored){} }); root.addView(open,matchWrap()); });
+        String apiRoot="https://api.github.com/repos/"+owner+"/"+repo;
+        setProgress("Загружаем ZIP в репозиторий…", true);
+        JSONObject body=new JSONObject();
+        body.put("message","ZIP2APK: upload build input");
+        body.put("content",Base64.getEncoder().encodeToString(zip));
+        body.put("branch","main");
+        String existingSha=findFileSha(owner,repo,token,"input.zip");
+        if(existingSha!=null)body.put("sha",existingSha);
+        request("PUT",apiRoot+"/contents/input.zip",token,body.toString());
+
+        String dispatchTime=java.time.Instant.now().toString();
+        setProgress("Запускаем облачную сборку…", true);
+        JSONObject dispatch=new JSONObject();
+        dispatch.put("ref","main");
+        request("POST",apiRoot+"/actions/workflows/build.yml/dispatches",token,dispatch.toString());
+
+        long runId=waitForNewRun(apiRoot,token,dispatchTime);
+        setProgress("Сборка APK выполняется… Ожидаем GitHub Actions.", true);
+        waitForRunCompletion(apiRoot,token,runId);
+
+        setProgress("Сборка готова. Получаем артефакт…", true);
+        JSONObject artifact=waitForArtifact(apiRoot,token,runId);
+        File artifactZip=downloadArtifact(apiRoot,token,artifact.getLong("id"));
+        setProgress("Извлекаем и проверяем APK…", true);
+        File apk=extractApk(artifactZip);
+        saveToDownloads(apk);
+        builtApk=apk;
+        showBuildSuccess(apk);
     }
+
+    private long waitForNewRun(String apiRoot,String token,String dispatchTime) throws Exception {
+        String url=apiRoot+"/actions/workflows/build.yml/runs?branch=main&event=workflow_dispatch&per_page=10";
+        for(int i=0;i<36;i++){
+            JSONObject data=new JSONObject(request("GET",url,token,null));
+            JSONArray runs=data.optJSONArray("workflow_runs");
+            if(runs!=null){
+                for(int j=0;j<runs.length();j++){
+                    JSONObject run=runs.getJSONObject(j);
+                    String created=run.optString("created_at","");
+                    if(!created.isEmpty() && created.compareTo(dispatchTime)>=0) return run.getLong("id");
+                }
+            }
+            Thread.sleep(2500);
+        }
+        throw new Exception("GitHub не вернул новую сборку. Проверьте права токена Actions: Read.");
+    }
+
+    private void waitForRunCompletion(String apiRoot,String token,long runId) throws Exception {
+        String url=apiRoot+"/actions/runs/"+runId;
+        for(int i=0;i<450;i++){
+            JSONObject run=new JSONObject(request("GET",url,token,null));
+            if("completed".equals(run.optString("status",""))){
+                String conclusion=run.optString("conclusion","");
+                if(!"success".equals(conclusion)){
+                    String details=run.optString("html_url","");
+                    throw new Exception("GitHub завершил сборку со статусом: "+conclusion+". Журнал: "+details);
+                }
+                return;
+            }
+            Thread.sleep(5000);
+        }
+        throw new Exception("Сборка длится слишком долго. Проверьте GitHub Actions.");
+    }
+
+    private JSONObject waitForArtifact(String apiRoot,String token,long runId) throws Exception {
+        String url=apiRoot+"/actions/runs/"+runId+"/artifacts?per_page=100";
+        for(int i=0;i<8;i++){
+            JSONObject data=new JSONObject(request("GET",url,token,null));
+            JSONArray items=data.optJSONArray("artifacts");
+            if(items!=null){
+                for(int j=0;j<items.length();j++){
+                    JSONObject item=items.getJSONObject(j);
+                    if("ZIP2APK-output".equals(item.optString("name")) && !item.optBoolean("expired",false)) return item;
+                }
+            }
+            Thread.sleep(2000);
+        }
+        throw new Exception("Сборка успешна, но артефакт ZIP2APK-output не найден.");
+    }
+
+    private File downloadArtifact(String apiRoot,String token,long artifactId) throws Exception {
+        URL endpoint=new URL(apiRoot+"/actions/artifacts/"+artifactId+"/zip");
+        HttpURLConnection c=(HttpURLConnection)endpoint.openConnection();
+        c.setRequestMethod("GET");
+        c.setInstanceFollowRedirects(false);
+        c.setConnectTimeout(20000);
+        c.setReadTimeout(60000);
+        c.setRequestProperty("Accept","application/vnd.github+json");
+        c.setRequestProperty("Authorization","Bearer "+token);
+        c.setRequestProperty("X-GitHub-Api-Version","2022-11-28");
+        int code=c.getResponseCode();
+        String location=c.getHeaderField("Location");
+        if(code==301||code==302||code==303||code==307||code==308){
+            c.disconnect();
+            if(location==null || !location.startsWith("https://"))throw new Exception("GitHub вернул некорректную ссылку артефакта.");
+            c=(HttpURLConnection)new URL(location).openConnection();
+            c.setConnectTimeout(20000);
+            c.setReadTimeout(120000);
+        } else if(code<200||code>=300){
+            c.disconnect();
+            throw new Exception("Не удалось скачать артефакт (HTTP "+code+"). Проверьте разрешение Actions: Read.");
+        }
+        File target=new File(getCacheDir(),"zip2apk-artifact.zip");
+        try(InputStream in=c.getInputStream(); FileOutputStream out=new FileOutputStream(target)){
+            byte[] buffer=new byte[16384]; int n; long total=0;
+            while((n=in.read(buffer))!=-1){
+                total+=n;
+                if(total>200L*1024L*1024L)throw new Exception("Артефакт больше 200 МБ.");
+                out.write(buffer,0,n);
+            }
+        } finally { c.disconnect(); }
+        if(!target.isFile()||target.length()<100)throw new Exception("GitHub вернул пустой артефакт.");
+        return target;
+    }
+
+    private File extractApk(File archive) throws Exception {
+        File dir=new File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS),"ZIP2APK");
+        if(!dir.exists()&&!dir.mkdirs())throw new Exception("Не удалось создать папку для APK.");
+        File apk=new File(dir,"ZIP2APK-app-debug.apk");
+        boolean found=false;
+        try(ZipInputStream in=new ZipInputStream(new FileInputStream(archive))){
+            ZipEntry entry;
+            while((entry=in.getNextEntry())!=null){
+                if(!entry.isDirectory() && entry.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".apk")){
+                    try(FileOutputStream out=new FileOutputStream(apk)){
+                        byte[] b=new byte[16384]; int n; long size=0;
+                        while((n=in.read(b))!=-1){size+=n;if(size>180L*1024L*1024L)throw new Exception("APK больше 180 МБ.");out.write(b,0,n);}
+                    }
+                    found=true;
+                    break;
+                }
+            }
+        }
+        if(!found||!apk.isFile()||apk.length()<10240)throw new Exception("В артефакте не найден корректный APK.");
+        try(ZipFile check=new ZipFile(apk)){
+            if(check.getEntry("AndroidManifest.xml")==null)throw new Exception("Файл из артефакта не похож на Android APK.");
+        }
+        return apk;
+    }
+
+    private void saveToDownloads(File apk) throws Exception {
+        if(android.os.Build.VERSION.SDK_INT>=29){
+            ContentValues values=new ContentValues();
+            values.put(MediaStore.Downloads.DISPLAY_NAME,"ZIP2APK-app-debug.apk");
+            values.put(MediaStore.Downloads.MIME_TYPE,"application/vnd.android.package-archive");
+            values.put(MediaStore.Downloads.RELATIVE_PATH,Environment.DIRECTORY_DOWNLOADS+"/ZIP2APK");
+            values.put(MediaStore.Downloads.IS_PENDING,1);
+            Uri uri=getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,values);
+            if(uri==null)throw new Exception("APK собран, но не удалось сохранить его в Download.");
+            try(InputStream in=new FileInputStream(apk); OutputStream out=getContentResolver().openOutputStream(uri)){
+                if(out==null)throw new Exception("Не удалось записать APK в Download.");
+                byte[] b=new byte[16384];int n;while((n=in.read(b))!=-1)out.write(b,0,n);
+            } catch(Exception e){
+                getContentResolver().delete(uri,null,null);
+                throw e;
+            }
+            ContentValues done=new ContentValues();done.put(MediaStore.Downloads.IS_PENDING,0);
+            getContentResolver().update(uri,done,null,null);
+        }
+    }
+
+    private void showBuildSuccess(File apk){
+        runOnUiThread(()->{
+            progress.setIndeterminate(false);
+            progress.setProgress(100);
+            status.setText("APK готов! Сохранён в Download/ZIP2APK. Размер: "+android.text.format.Formatter.formatShortFileSize(this,apk.length()));
+            installButton.setVisibility(View.VISIBLE);
+        });
+    }
+
+    private void installBuiltApk(){
+        if(builtApk==null||!builtApk.exists()){status.setText("APK не найден. Запустите сборку ещё раз.");return;}
+        if(android.os.Build.VERSION.SDK_INT>=26 && !getPackageManager().canRequestPackageInstalls()){
+            status.setText("Разрешите установку приложений из ZIP2APK, затем нажмите «УСТАНОВИТЬ APK» ещё раз.");
+            Intent settings=new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getPackageName()));
+            startActivity(settings);
+            return;
+        }
+        try{
+            Uri uri=FileProvider.getUriForFile(this,getPackageName()+".fileprovider",builtApk);
+            Intent intent=new Intent(Intent.ACTION_VIEW);
+            intent.setDataAndType(uri,"application/vnd.android.package-archive");
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(intent);
+        }catch(Exception e){status.setText("Не удалось открыть установщик: "+safeMessage(e));}
+    }
+
+    private void setProgress(String message,boolean indeterminate){
+        runOnUiThread(()->{
+            status.setText(message);
+            progress.setVisibility(View.VISIBLE);
+            progress.setIndeterminate(indeterminate);
+            if(!indeterminate)progress.setProgress(0);
+        });
+    }
+
+    private void showProgressError(String message){
+        runOnUiThread(()->{
+            status.setText(message);
+            progress.setVisibility(View.VISIBLE);
+            progress.setIndeterminate(false);
+            progress.setProgress(0);
+        });
+    }
+
     private String findFileSha(String owner,String repo,String token,String filePath) {
         try {
             JSONObject ref = new JSONObject(request("GET","https://api.github.com/repos/"+owner+"/"+repo+"/git/ref/heads/main",token,null));
