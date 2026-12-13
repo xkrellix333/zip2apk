@@ -27,18 +27,22 @@ jobs:
           distribution: temurin
           java-version: '17'
       - name: Prepare persistent release signing key
+        id: signing
         env:
           KEYSTORE_BASE64: ${{ secrets.ZIP2APK_KEYSTORE_BASE64 }}
         run: |
           set -euo pipefail
           if [ -z "${KEYSTORE_BASE64}" ] || [ -z "${ZIP2APK_KEYSTORE_PASSWORD}" ] || [ -z "${ZIP2APK_KEY_ALIAS}" ] || [ -z "${ZIP2APK_KEY_PASSWORD}" ]; then
-            echo "::error::Add ZIP2APK_KEYSTORE_BASE64, ZIP2APK_KEYSTORE_PASSWORD, ZIP2APK_KEY_ALIAS and ZIP2APK_KEY_PASSWORD in GitHub Actions secrets."
-            exit 1
+            echo "::warning::Signing secrets are not configured yet. Add the four ZIP2APK signing secrets to enable install-over updates."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
           echo "${KEYSTORE_BASE64}" | base64 --decode > "${RUNNER_TEMP}/zip2apk-release.jks"
           echo "ZIP2APK_KEYSTORE=${RUNNER_TEMP}/zip2apk-release.jks" >> "${GITHUB_ENV}"
           keytool -list -keystore "${RUNNER_TEMP}/zip2apk-release.jks" -storepass "${ZIP2APK_KEYSTORE_PASSWORD}" -alias "${ZIP2APK_KEY_ALIAS}" >/dev/null
       - name: Install Android SDK packages
+        if: steps.signing.outputs.ready == 'true'
         run: |
           set -euo pipefail
           test -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
@@ -47,10 +51,13 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "platform-tools"
       - uses: gradle/actions/setup-gradle@v4
+        if: steps.signing.outputs.ready == 'true'
         with:
           gradle-version: '8.9'
       - run: gradle --no-daemon --stacktrace :app:assembleRelease
+        if: steps.signing.outputs.ready == 'true'
       - uses: actions/upload-artifact@v4
+        if: steps.signing.outputs.ready == 'true'
         with:
           name: ZIP2APK-android-app-v1.2
           path: app/build/outputs/apk/release/*.apk
