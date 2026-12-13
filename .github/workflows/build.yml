@@ -1,0 +1,147 @@
+name: ZIP2APK Cloud Builder
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: Input archive
+        required: false
+        default: input.zip
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: zip2apk-\${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    name: Build APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Validate and extract ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s input.zip || { echo '::error::input.zip is missing. Upload it from ZIP2APK first.'; exit 1; }
+          unzip -tq input.zip
+          mkdir -p source
+          unzip -q input.zip -d source
+      - name: Detect project type
+        id: detect
+        shell: bash
+        run: |
+          set -euo pipefail
+          SETTINGS="$(find source -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)"
+          if [[ -n "$SETTINGS" ]]; then
+            echo "kind=android" >> "$GITHUB_OUTPUT"
+            echo "project_dir=$(dirname "$SETTINGS")" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          HTML="$(find source -type f -iname index.html -print -quit)"
+          if [[ -n "$HTML" ]]; then
+            echo "kind=html" >> "$GITHUB_OUTPUT"
+            echo "html_dir=$(dirname "$HTML")" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo '::error::ZIP must contain an Android Gradle project or index.html.'
+          exit 1
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Install Android SDK
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+      - name: Prepare WebView wrapper
+        if: steps.detect.outputs.kind == 'html'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p web-wrapper/app/src/main/assets web-wrapper/app/src/main/java/com/xkrellix/generated
+          cp -a "\${{ steps.detect.outputs.html_dir }}/." web-wrapper/app/src/main/assets/
+          cat > web-wrapper/settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
+          rootProject.name = 'ZIP2APKWebBuild'
+          include ':app'
+          EOF
+          cat > web-wrapper/build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.7.3' apply false }
+          EOF
+          cat > web-wrapper/gradle.properties <<'EOF'
+          android.useAndroidX=true
+          org.gradle.jvmargs=-Xmx2g -Dfile.encoding=UTF-8
+          EOF
+          cat > web-wrapper/app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' }
+          android { namespace 'com.xkrellix.generated'; compileSdk 35; defaultConfig { applicationId 'com.xkrellix.generated'; minSdk 23; targetSdk 35; versionCode 1; versionName '1.0' } }
+          EOF
+          cat > web-wrapper/app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.INTERNET" />
+            <application android:theme="@android:style/Theme.Material.Light.NoActionBar" android:label="ZIP2APK App">
+              <activity android:name=".MainActivity" android:exported="true">
+                <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          EOF
+          cat > web-wrapper/app/src/main/java/com/xkrellix/generated/MainActivity.java <<'EOF'
+          package com.xkrellix.generated;
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.webkit.WebView;
+          import android.webkit.WebSettings;
+          import android.webkit.WebViewClient;
+          public class MainActivity extends Activity {
+            @Override public void onCreate(Bundle state) {
+              super.onCreate(state);
+              WebView web = new WebView(this);
+              WebSettings settings = web.getSettings();
+              settings.setJavaScriptEnabled(true);
+              settings.setDomStorageEnabled(true);
+              web.setWebViewClient(new WebViewClient());
+              web.loadUrl("file:///android_asset/index.html");
+              setContentView(web);
+            }
+          }
+          EOF
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build Android Gradle project
+        if: steps.detect.outputs.kind == 'android'
+        working-directory: \${{ steps.detect.outputs.project_dir }}
+        run: gradle --no-daemon --stacktrace assembleDebug
+      - name: Build HTML project
+        if: steps.detect.outputs.kind == 'html'
+        working-directory: web-wrapper
+        run: gradle --no-daemon --stacktrace assembleDebug
+      - name: Collect APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p output
+          if [[ "\${{ steps.detect.outputs.kind }}" == "html" ]]; then
+            cp web-wrapper/app/build/outputs/apk/debug/*.apk output/ZIP2APK-app-debug.apk
+          else
+            APK="$(find source -type f -path '*/build/outputs/apk/debug/*.apk' -print -quit)"
+            if [[ -z "$APK" ]]; then
+              echo '::error::No APK found after Gradle build.'
+              exit 1
+            fi
+            cp "$APK" output/ZIP2APK-app-debug.apk
+          fi
+          ls -lh output
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZIP2APK-output
+          path: output/ZIP2APK-app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
