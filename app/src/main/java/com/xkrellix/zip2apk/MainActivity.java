@@ -37,6 +37,11 @@ public class MainActivity extends Activity {
         super.onCreate(state);
         getWindow().setStatusBarColor(Color.rgb(12,15,27));
         getWindow().setNavigationBarColor(Color.rgb(12,15,27));
+        getWindow().getDecorView().setSystemUiVisibility(0);
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            getWindow().setNavigationBarContrastEnforced(false);
+            getWindow().setStatusBarContrastEnforced(false);
+        }
         buildUi();
     }
 
@@ -48,10 +53,10 @@ public class MainActivity extends Activity {
         root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setPadding(dp(22),dp(28),dp(22),dp(28)); root.setBackgroundColor(Color.rgb(12,15,27));
         scroll.addView(root); setContentView(scroll);
         TextView brand = text("ZIP2APK", 32, Color.WHITE, true); root.addView(brand);
-        TextView subtitle = text("BUILD ANDROID APPS FROM ZIP", 11, 0xff9aa7c2, true); subtitle.setPadding(0,dp(3),0,dp(24)); root.addView(subtitle);
+        TextView subtitle = text("СОЗДАНИЕ ANDROID-ПРИЛОЖЕНИЙ ИЗ ZIP", 11, 0xff9aa7c2, true); subtitle.setPadding(0,dp(3),0,dp(24)); root.addView(subtitle);
         LinearLayout panel = new LinearLayout(this); panel.setOrientation(LinearLayout.VERTICAL); panel.setPadding(dp(16),dp(18),dp(16),dp(18)); panel.setBackground(bg(0xff1a2235,18)); root.addView(panel, matchWrap());
-        panel.addView(text("GitHub connection",18,Color.WHITE,true));
-        ownerInput = field("GitHub username / owner"); repoInput = field("Repository name"); tokenInput = field("Fine-grained access token"); tokenInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        panel.addView(text("Подключение GitHub",18,Color.WHITE,true));
+        ownerInput = field("Имя пользователя GitHub"); repoInput = field("Название репозитория"); tokenInput = field("Токен доступа GitHub"); tokenInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         panel.addView(ownerInput); panel.addView(repoInput); panel.addView(tokenInput);
         android.content.SharedPreferences prefs = getSharedPreferences("settings",0);
         ownerInput.setText(prefs.getString("owner","xkrellix333")); repoInput.setText(prefs.getString("repo","zip2apk"));
@@ -61,18 +66,18 @@ public class MainActivity extends Activity {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
                 try { TokenVault.save(MainActivity.this, s.toString()); }
-                catch (Exception ignored) { status.setText("Secure token storage is unavailable on this device."); }
+                catch (Exception ignored) { status.setText("Защищённое хранилище токена недоступно на этом устройстве."); }
             }
             @Override public void afterTextChanged(Editable s) {}
         });
-        TextView hint = text("Token is encrypted with Android Keystore on this device. Required permissions: Contents (Read and write), Actions (Read and write). Never share it.",11,0xffaab6cc,false); hint.setPadding(0,dp(5),0,dp(12)); panel.addView(hint);
-        Button choose = button("＋  Choose ZIP file"); choose.setOnClickListener(v -> { Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT); i.setType("application/zip"); i.addCategory(Intent.CATEGORY_OPENABLE); startActivityForResult(i,PICK_ZIP); });
+        TextView hint = text("Токен зашифрован на этом устройстве с помощью Android Keystore. Нужны права: Contents (чтение и запись), Actions (чтение и запись). Никому не отправляйте токен.",11,0xffaab6cc,false); hint.setPadding(0,dp(5),0,dp(12)); panel.addView(hint);
+        Button choose = button("＋  Выбрать ZIP-файл"); choose.setOnClickListener(v -> { Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT); i.setType("application/zip"); i.addCategory(Intent.CATEGORY_OPENABLE); startActivityForResult(i,PICK_ZIP); });
         LinearLayout.LayoutParams gap = matchWrap(); gap.topMargin=dp(18); root.addView(choose,gap);
-        fileLabel = text("No archive selected",13,0xffaab6cc,false); fileLabel.setPadding(dp(4),dp(10),dp(4),dp(8)); root.addView(fileLabel);
-        buildButton = button("BUILD APK  →"); buildButton.setOnClickListener(v -> startBuild()); LinearLayout.LayoutParams bp=matchWrap(); bp.topMargin=dp(8); root.addView(buildButton,bp);
-        status = text("Ready when you are.",13,0xffb8c5dc,false); status.setPadding(dp(4),dp(16),dp(4),dp(10)); root.addView(status);
-        TextView note = text("Supported: Android Gradle projects and single-page HTML projects. The build runs in GitHub Actions. APK is available from the completed workflow's Artifacts section.",12,0xff75839e,false); note.setPadding(dp(4),dp(12),dp(4),0); root.addView(note);
-        TextView footer = text("DEVELOPER  xkrellix",10,0xff65718b,true); footer.setGravity(Gravity.CENTER); footer.setPadding(0,dp(28),0,0); root.addView(footer);
+        fileLabel = text("ZIP-файл не выбран",13,0xffaab6cc,false); fileLabel.setPadding(dp(4),dp(10),dp(4),dp(8)); root.addView(fileLabel);
+        buildButton = button("СОБРАТЬ APK  →"); buildButton.setOnClickListener(v -> startBuild()); LinearLayout.LayoutParams bp=matchWrap(); bp.topMargin=dp(8); root.addView(buildButton,bp);
+        status = text("Готово к работе.",13,0xffb8c5dc,false); status.setPadding(dp(4),dp(16),dp(4),dp(10)); root.addView(status);
+        TextView note = text("Поддерживаются Android-проекты Gradle и HTML-проекты. Сборка выполняется через GitHub Actions. После завершения APK появится в разделе «Артефакты» запуска.",12,0xff75839e,false); note.setPadding(dp(4),dp(12),dp(4),0); root.addView(note);
+        TextView footer = text("РАЗРАБОТЧИК  xkrellix",10,0xff65718b,true); footer.setGravity(Gravity.CENTER); footer.setPadding(0,dp(28),0,0); root.addView(footer);
     }
 
     private LinearLayout.LayoutParams matchWrap(){ return new LinearLayout.LayoutParams(-1,-2); }
@@ -81,30 +86,30 @@ public class MainActivity extends Activity {
     private Button button(String label){ Button b=new Button(this); b.setText(label); b.setTextColor(Color.WHITE); b.setTextSize(14); b.setTypeface(Typeface.DEFAULT,Typeface.BOLD); b.setAllCaps(false); b.setBackground(bg(0xff6558e8,14)); b.setPadding(dp(12),dp(12),dp(12),dp(12)); return b; }
     private static class GradientDrawableBg extends android.graphics.drawable.GradientDrawable { GradientDrawableBg(int color,int radius){setColor(color);setCornerRadius(radius);} }
 
-    @Override protected void onActivityResult(int req,int result,Intent data){ super.onActivityResult(req,result,data); if(req==PICK_ZIP && result==RESULT_OK && data!=null){ selectedZip=data.getData(); getContentResolver().takePersistableUriPermission(selectedZip,data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION)); selectedName=selectedZip.getLastPathSegment(); if(selectedName==null)selectedName="selected.zip"; fileLabel.setText("Selected: " + selectedName); } }
+    @Override protected void onActivityResult(int req,int result,Intent data){ super.onActivityResult(req,result,data); if(req==PICK_ZIP && result==RESULT_OK && data!=null){ selectedZip=data.getData(); getContentResolver().takePersistableUriPermission(selectedZip,data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION)); selectedName=selectedZip.getLastPathSegment(); if(selectedName==null)selectedName="selected.zip"; fileLabel.setText("Выбран файл: " + selectedName); } }
 
     private void startBuild(){
-        if(selectedZip==null){ status.setText("Choose a ZIP archive first."); return; }
+        if(selectedZip==null){ status.setText("Сначала выберите ZIP-архив."); return; }
         String owner=ownerInput.getText().toString().trim(), repo=repoInput.getText().toString().trim(), token=tokenInput.getText().toString().trim();
-        if(owner.isEmpty()||repo.isEmpty()||token.isEmpty()){ status.setText("Fill in GitHub owner, repository and token."); return; }
+        if(owner.isEmpty()||repo.isEmpty()||token.isEmpty()){ status.setText("Заполните имя пользователя GitHub, репозиторий и токен."); return; }
         getSharedPreferences("settings",0).edit().putString("owner",owner).putString("repo",repo).apply();
-        buildButton.setEnabled(false); status.setText("Checking archive…");
-        executor.execute(() -> { try { byte[] zip=readSelectedZip(); validateZip(zip); runBuild(owner,repo,token,zip); } catch(Exception ex){ showStatus("Error: " + safeMessage(ex)); } finally { runOnUiThread(() -> buildButton.setEnabled(true)); } });
+        buildButton.setEnabled(false); status.setText("Проверяем архив…");
+        executor.execute(() -> { try { byte[] zip=readSelectedZip(); validateZip(zip); runBuild(owner,repo,token,zip); } catch(Exception ex){ showStatus("Ошибка: " + safeMessage(ex)); } finally { runOnUiThread(() -> buildButton.setEnabled(true)); } });
     }
-    private byte[] readSelectedZip() throws Exception { try(InputStream in=getContentResolver().openInputStream(selectedZip); ByteArrayOutputStream out=new ByteArrayOutputStream()){ if(in==null)throw new Exception("Cannot open archive."); byte[] b=new byte[8192]; int n; while((n=in.read(b))!=-1){out.write(b,0,n); if(out.size()>45*1024*1024)throw new Exception("ZIP is larger than 45 MB. Use a smaller archive.");} return out.toByteArray(); } }
-    private void validateZip(byte[] data) throws Exception { boolean valid=false; try(ZipInputStream zin=new ZipInputStream(new ByteArrayInputStream(data))){ ZipEntry e; int count=0; while((e=zin.getNextEntry())!=null){ count++; if(count>20000)throw new Exception("Archive contains too many files."); String n=e.getName().replace('\\','/'); if(n.startsWith("/")||n.contains("../"))throw new Exception("Unsafe path found in ZIP."); if(!e.isDirectory()&&(n.endsWith("settings.gradle")||n.endsWith("settings.gradle.kts")||n.endsWith("build.gradle")||n.endsWith("index.html")))valid=true; } } if(!valid)throw new Exception("No Android Gradle project or index.html found in this ZIP."); }
+    private byte[] readSelectedZip() throws Exception { try(InputStream in=getContentResolver().openInputStream(selectedZip); ByteArrayOutputStream out=new ByteArrayOutputStream()){ if(in==null)throw new Exception("Не удалось открыть архив."); byte[] b=new byte[8192]; int n; while((n=in.read(b))!=-1){out.write(b,0,n); if(out.size()>45*1024*1024)throw new Exception("ZIP больше 45 МБ. Выберите архив меньшего размера.");} return out.toByteArray(); } }
+    private void validateZip(byte[] data) throws Exception { boolean valid=false; try(ZipInputStream zin=new ZipInputStream(new ByteArrayInputStream(data))){ ZipEntry e; int count=0; while((e=zin.getNextEntry())!=null){ count++; if(count>20000)throw new Exception("В архиве слишком много файлов."); String n=e.getName().replace('\\','/'); if(n.startsWith("/")||n.contains("../"))throw new Exception("В ZIP обнаружен небезопасный путь."); if(!e.isDirectory()&&(n.endsWith("settings.gradle")||n.endsWith("settings.gradle.kts")||n.endsWith("build.gradle")||n.endsWith("index.html")))valid=true; } } if(!valid)throw new Exception("В ZIP не найден Android-проект Gradle или файл index.html."); }
     private void runBuild(String owner,String repo,String token,byte[] zip) throws Exception {
-        showStatus("Uploading ZIP to GitHub…"); String path="input.zip"; String api="https://api.github.com/repos/"+owner+"/"+repo+"/contents/"+path;
+        showStatus("Загружаем ZIP на GitHub…"); String path="input.zip"; String api="https://api.github.com/repos/"+owner+"/"+repo+"/contents/"+path;
         JSONObject body=new JSONObject(); body.put("message","ZIP2APK: upload build input"); body.put("content",Base64.getEncoder().encodeToString(zip)); body.put("branch","main");
         String existingSha = findFileSha(owner,repo,token,"input.zip");
         if(existingSha != null) body.put("sha",existingSha);
         request("PUT",api,token,body.toString());
-        showStatus("Starting cloud build…");
+        showStatus("Запускаем облачную сборку…");
         JSONObject dispatch=new JSONObject(); dispatch.put("ref","main");
         request("POST","https://api.github.com/repos/"+owner+"/"+repo+"/actions/workflows/build.yml/dispatches",token,dispatch.toString());
-        showStatus("Build started! Open GitHub Actions to watch it. When it finishes, download ZIP2APK-output from Artifacts.");
+        showStatus("Сборка запущена! Следите за её ходом в GitHub Actions. После завершения скачайте ZIP2APK-output в разделе «Артефакты».");
         String url="https://github.com/"+owner+"/"+repo+"/actions";
-        runOnUiThread(() -> { Button open=button("OPEN BUILD STATUS  ↗"); open.setOnClickListener(v->{ try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}catch(Exception ignored){} }); root.addView(open,matchWrap()); });
+        runOnUiThread(() -> { Button open=button("ОТКРЫТЬ СТАТУС СБОРКИ  ↗"); open.setOnClickListener(v->{ try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}catch(Exception ignored){} }); root.addView(open,matchWrap()); });
     }
     private String findFileSha(String owner,String repo,String token,String filePath) {
         try {
