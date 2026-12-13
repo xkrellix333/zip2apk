@@ -7,8 +7,8 @@ android {
         applicationId 'com.xkrellix.zip2apk'
         minSdk 26
         targetSdk 34
-        versionCode 3
-        versionName '1.2'
+        versionCode Math.max(3, (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger() + 2)
+        versionName "1.2.${System.getenv('GITHUB_RUN_NUMBER') ?: '1'}"
     }
 
     signingConfigs {
