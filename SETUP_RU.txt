@@ -1,0 +1,13 @@
+ZIP2APK — ИНСТРУКЦИЯ
+
+Репозиторий: xkrellix333/zip2apk, ветка main.
+
+Fine-grained token должен быть ограничен репозиторием zip2apk и иметь Contents: Read and write и Actions: Read and write.
+
+В приложении укажите owner xkrellix333, repository zip2apk, вставьте токен, выберите ZIP и нажмите BUILD APK.
+
+Поддерживаются ZIP с Android Gradle-проектом (settings.gradle/settings.gradle.kts) или веб-проектом с index.html. Файлы рядом с index.html сохраняются с относительными путями.
+
+Откройте GitHub → Actions, дождитесь успешной сборки и скачайте артефакт ZIP2APK-output.
+
+Не отправляйте токен в чат и не публикуйте его.
