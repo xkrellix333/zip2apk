@@ -291,13 +291,14 @@ public class MainActivity extends Activity {
         if(existingSha!=null)body.put("sha",existingSha);
         request("PUT",apiRoot+"/contents/input.zip",token,body.toString());
 
+        long previousRunId=latestWorkflowRunId(apiRoot,token);
         String dispatchTime=java.time.Instant.now().toString();
         setProgress("Запускаем облачную сборку…", true);
         JSONObject dispatch=new JSONObject();
         dispatch.put("ref","main");
         request("POST",apiRoot+"/actions/workflows/build.yml/dispatches",token,dispatch.toString());
 
-        long runId=waitForNewRun(apiRoot,token,dispatchTime);
+        long runId=waitForNewRun(apiRoot,token,dispatchTime,previousRunId);
         setProgress("Сборка APK выполняется… Ожидаем GitHub Actions.", true);
         waitForRunCompletion(apiRoot,token,runId);
 
@@ -311,7 +312,13 @@ public class MainActivity extends Activity {
         showBuildSuccess(apk);
     }
 
-    private long waitForNewRun(String apiRoot,String token,String dispatchTime) throws Exception {
+    private long latestWorkflowRunId(String apiRoot,String token) throws Exception {
+        JSONObject data=new JSONObject(request("GET",apiRoot+"/actions/workflows/build.yml/runs?branch=main&event=workflow_dispatch&per_page=1",token,null));
+        JSONArray runs=data.optJSONArray("workflow_runs");
+        return runs==null||runs.length()==0 ? 0L : runs.getJSONObject(0).optLong("id",0L);
+    }
+
+    private long waitForNewRun(String apiRoot,String token,String dispatchTime,long previousRunId) throws Exception {
         String url=apiRoot+"/actions/workflows/build.yml/runs?branch=main&event=workflow_dispatch&per_page=10";
         for(int i=0;i<36;i++){
             JSONObject data=new JSONObject(request("GET",url,token,null));
@@ -320,7 +327,8 @@ public class MainActivity extends Activity {
                 for(int j=0;j<runs.length();j++){
                     JSONObject run=runs.getJSONObject(j);
                     String created=run.optString("created_at","");
-                    if(!created.isEmpty() && created.compareTo(dispatchTime)>=0) return run.getLong("id");
+                    long id=run.optLong("id",0L);
+                    if(id>previousRunId && !created.isEmpty() && java.time.Instant.parse(created).isAfter(java.time.Instant.parse(dispatchTime).minusSeconds(3))) return id;
                 }
             }
             Thread.sleep(2500);
