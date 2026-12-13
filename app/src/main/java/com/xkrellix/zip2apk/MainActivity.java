@@ -10,6 +10,8 @@ import android.view.View;
 import android.view.Gravity;
 import android.widget.*;
 import android.text.InputType;
+import android.text.TextWatcher;
+import android.text.Editable;
 import org.json.JSONObject;
 import org.json.JSONArray;
 import java.io.*;
@@ -52,8 +54,18 @@ public class MainActivity extends Activity {
         ownerInput = field("GitHub username / owner"); repoInput = field("Repository name"); tokenInput = field("Fine-grained access token"); tokenInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         panel.addView(ownerInput); panel.addView(repoInput); panel.addView(tokenInput);
         android.content.SharedPreferences prefs = getSharedPreferences("settings",0);
-        ownerInput.setText(prefs.getString("owner","xkrellix333")); repoInput.setText(prefs.getString("repo","zip2apk-builder"));
-        TextView hint = text("Token is used for GitHub requests and is not saved by the app. Required permissions: Contents (Read and write), Actions (Read and write). Never share it.",11,0xffaab6cc,false); hint.setPadding(0,dp(5),0,dp(12)); panel.addView(hint);
+        ownerInput.setText(prefs.getString("owner","xkrellix333")); repoInput.setText(prefs.getString("repo","zip2apk"));
+        tokenInput.setSaveEnabled(false);
+        tokenInput.setText(TokenVault.load(this));
+        tokenInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                try { TokenVault.save(MainActivity.this, s.toString()); }
+                catch (Exception ignored) { status.setText("Secure token storage is unavailable on this device."); }
+            }
+            @Override public void afterTextChanged(Editable s) {}
+        });
+        TextView hint = text("Token is encrypted with Android Keystore on this device. Required permissions: Contents (Read and write), Actions (Read and write). Never share it.",11,0xffaab6cc,false); hint.setPadding(0,dp(5),0,dp(12)); panel.addView(hint);
         Button choose = button("＋  Choose ZIP file"); choose.setOnClickListener(v -> { Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT); i.setType("application/zip"); i.addCategory(Intent.CATEGORY_OPENABLE); startActivityForResult(i,PICK_ZIP); });
         LinearLayout.LayoutParams gap = matchWrap(); gap.topMargin=dp(18); root.addView(choose,gap);
         fileLabel = text("No archive selected",13,0xffaab6cc,false); fileLabel.setPadding(dp(4),dp(10),dp(4),dp(8)); root.addView(fileLabel);
